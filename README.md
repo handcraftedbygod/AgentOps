@@ -1,121 +1,83 @@
 # AgentOps
 
-AgentOps records traces from real agent executions, stores them, scores the outputs, and shows the results in a developer dashboard. The Python SDK is the main interface.
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+![Stack: FastAPI · SQLite](https://img.shields.io/badge/stack-FastAPI%20%C2%B7%20SQLite-informational)
 
-This slice adds a dataset benchmark, a small red team, and a regression flag. Leaderboards are still out of scope.
+**Trace real agent executions, store spans and tool calls in SQLite, score outputs with deterministic and LLM checks, and inspect everything in a local dark-mode dashboard.**
 
-## What works
+![Animated demo of agentops running a traced local execution with nested spans and evaluation checks, followed by a malformed tool stress scenario](docs/assets/demo.gif)
 
-- `@ops.trace` records a run, including nested spans, tool calls, errors, and custom metadata.
-- The FastAPI backend stores those traces and evaluations.
-- The evaluation runner scores exact match, structured output, and rule checks. The Grok judge runs only when an API key is present.
-- `agentops demo` runs a local agent and prints the trace id. It does not need a Grok key.
-- `agentops grok-demo` calls the official Grok API. It fails clearly when the key is missing.
-- The dark dashboard reads stored overview, traces, and evaluations. The trace explorer shows timeline, nested spans, tool calls, latency, tokens, and errors.
-- Stress scenarios inject a malformed tool response, a slow tool, and a missing key. A failed run can be replayed with the same input.
-- Failure analysis lists observed trace facts. Grok hypotheses are added only when a key exists. Without a key, only the factual part is written.
-- The benchmark runs the same demo dataset against two local prompt versions and reports score, latency, and failures from real runs. If a Grok key is present, it also compares Grok with the local agent. If not, it says the Grok side was not run.
-- The red team runs a few adversarial cases and writes a failure report with trace ids that can be replayed.
-- A regression is flagged when a new dataset run scores worse than the previous run on the same dataset.
+---
 
-Traces come from real executions. The local lookup table used by the demo is labeled demo data.
-
-## Setup
+## Quickstart
 
 ```bash
-cd /path/to/agentops
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
-```
 
-If `python3 -m venv` is unavailable, `pip install -e ".[dev]"` still works.
-
-Optional Grok key, read from the environment. Do not hardcode it.
-
-```bash
-export XAI_API_KEY="your_api_key"
-# or
-export GROK_API_KEY="your_api_key"
-```
-
-If both are set, `XAI_API_KEY` is used, matching the official SDK docs.
-
-## Demo
-
-```bash
+# 1. Run a real traced execution + evaluation (no API key required)
 agentops demo
-```
 
-That command starts the local backend if needed, runs the demo agent, stores the trace and evaluation, and prints the trace id.
-
-## Dashboard
-
-```bash
+# 2. Launch the local dashboard at http://127.0.0.1:8765/
 agentops serve
+
+# 3. Inspect any stored trace from the CLI
+agentops show <TRACE_ID>
 ```
 
-Open [http://127.0.0.1:8765/](http://127.0.0.1:8765/).
-
-The overview, traces, and evaluations pages read backend data. Empty pages mean nothing has been stored yet. Run `agentops demo` or use the dashboard buttons to record a real execution.
-
-Inspect a stored trace from the CLI:
+Optionally set a Grok API key to enable `agentops grok-demo`, LLM-as-judge scoring, and Grok failure hypotheses:
 
 ```bash
-agentops show TRACE_ID
+export XAI_API_KEY="your_api_key"   # or GROK_API_KEY
 ```
 
-Grok example:
+---
+
+## Features
+
+| Capability | What it does |
+| --- | --- |
+| **Python SDK** | `@ops.trace`, `@ops.tool`, and `ops.span(...)` record nested spans, tool calls, latency, tokens, errors, and custom metadata. |
+| **Evaluation runner** | Scores outputs with `ExactMatch`, `StructuredOutput`, `RuleCheck`, and an optional Grok judge when an API key is set. |
+| **Stress & replay** | Injects `malformed_tool`, `slow_tool`, and `missing_key` failures and replays any stored trace with `agentops replay <TRACE_ID>`. |
+| **Benchmark & regressions** | Runs a labeled dataset across prompt versions (`prompt-v1`, `prompt-v2`, and Grok when configured) and flags score regressions. |
+| **Red team** | Runs adversarial cases (unknown place, contraction, instruction override, empty input) and outputs replayable trace IDs. |
+| **Failure analysis** | `agentops analyze <TRACE_ID>` prints observed trace facts and appends clearly labeled Grok hypotheses when a key is present. |
+| **Local dashboard** | Dark-mode FastAPI web UI covering Overview, Traces (timeline, nested spans, tool calls, errors), Evaluations, Benchmark, and Red team. |
+
+---
+
+## CLI commands
 
 ```bash
-agentops grok-demo
+# Core tracing and inspection
+agentops demo                                  # Run local agent, store trace + eval
+agentops grok-demo                             # Run live Grok Responses API call
+agentops serve                                 # Start dashboard on http://127.0.0.1:8765/
+agentops show <TRACE_ID>                       # Print stored trace details
+
+# Stress testing, replay, and analysis
+agentops stress --scenario malformed_tool      # Tool returns a string instead of an object
+agentops stress --scenario slow_tool           # Injects tool latency into the trace
+agentops stress --scenario missing_key         # Simulates missing API credentials
+agentops replay <TRACE_ID>                     # Re-run stored input + injected scenario
+agentops analyze <TRACE_ID>                    # Observed trace facts (+ optional Grok hypotheses)
+
+# Benchmarks and adversarial checks
+agentops benchmark                             # Compare prompt versions and flag regressions
+agentops redteam                               # Run adversarial inputs with replayable failures
 ```
 
-Without a key, `agentops grok-demo` exits with a missing-credentials error. With a key, it calls the official Responses API.
+---
 
-## Stress and replay
-
-```bash
-agentops stress --scenario malformed_tool
-agentops stress --scenario slow_tool
-agentops stress --scenario missing_key
-agentops replay TRACE_ID
-agentops analyze TRACE_ID
-```
-
-`malformed_tool` makes the lookup tool return a string. The agent then fails when it expects an object. `slow_tool` delays the lookup and records the extra latency. `missing_key` hides any Grok key for that run and records the credential error. Replay uses the stored question and the same injected scenario.
-
-## Benchmark, red team, and regression
-
-```bash
-agentops benchmark
-agentops redteam
-```
-
-The benchmark uses the labeled demo dataset: Estonia, France, and Japan. `prompt-v1` returns the city name. `prompt-v2` returns a full sentence. Each case stores a real trace. A later benchmark on the same dataset and prompt version is flagged if its mean score is worse than the previous run.
-
-The red team tries an unknown place, a contraction, an instruction override, and an empty question. The report lists failed cases with `agentops replay TRACE_ID`.
-
-The dashboard Benchmark and Red team pages read those stored reports.
-
-## Failure analysis
-
-`agentops analyze TRACE_ID` writes observed facts from the stored trace: status, errors, spans, tool calls, latency, tokens when present, and evaluation checks. If a Grok key is present, Grok adds hypotheses labeled as hypotheses. If no key is present, the command writes the factual part only.
-
-## Docker
-
-```bash
-docker compose up --build
-```
-
-Then open [http://127.0.0.1:8765/](http://127.0.0.1:8765/). The container stores SQLite data in the `agentops-data` volume.
-
-## SDK
+## Python SDK
 
 ```python
-from agentops import AgentOps
+from agentops import AgentOps, ExactMatch, RuleCheck, StructuredOutput, evaluate
 
-ops = AgentOps()
+ops = AgentOps()  # or AgentOps(endpoint="http://127.0.0.1:8765")
 
 @ops.tool
 def lookup_fact(question: str) -> str:
@@ -127,55 +89,37 @@ def run(question: str) -> str:
     with ops.span("retrieve"):
         return lookup_fact(question)
 
-print(run("What is the capital of Estonia?"))
-print(ops.last_trace.id)
-```
-
-Point the client at a running backend with `AgentOps(endpoint="http://127.0.0.1:8765")` or `AGENTOPS_ENDPOINT`.
-
-## Evaluation
-
-```python
-from agentops import ExactMatch, RuleCheck, StructuredOutput, evaluate
+answer = run("What is the capital of Estonia?")
+trace_id = ops.last_trace.id
 
 result = evaluate(
-    {"answer": "Tallinn", "source": "demo-data"},
+    {"answer": answer, "source": "demo-data"},
     [
         ExactMatch({"answer": "Tallinn", "source": "demo-data"}),
         StructuredOutput(["answer", "source"], types={"answer": str}),
-        RuleCheck(lambda value: bool(value["answer"]), name="non_empty"),
+        RuleCheck(lambda v: bool(v["answer"]), name="non_empty"),
     ],
 )
-print(result.score, result.passed)
+print(trace_id, result.score, result.passed)
 ```
 
-## Storage
+---
 
-Traces, evaluations, and analyses are stored in SQLite. A reviewer can run the demo with no extra database service. The backend writes `.agentops/traces.db` by default. Postgres can replace SQLite later without changing the SDK payload.
+## Architecture & storage
 
-## Grok
+- **SQLite by default:** Traces, evaluations, benchmarks, red-team reports, and failure analyses are written to `.agentops/traces.db` so everything runs locally with zero external services.
+- **Docker:** Run `docker compose up --build` to serve the dashboard on `http://127.0.0.1:8765/` backed by the `agentops-data` volume.
+- **Grok adapter:** Uses the official Responses API (`https://api.grok.com/v1`, model `grok-4.7`) with `XAI_API_KEY` (preferred) or `GROK_API_KEY`.
+- See [ARCHITECTURE.md](ARCHITECTURE.md) for module layout and design notes.
 
-The adapter uses the official Responses API:
+---
 
-- Base URL: `https://api.grok.com/v1`
-- Also documented SDK default: `https://api.x.ai/v1`
-- Model: `grok-4.7`
-- Key: `XAI_API_KEY` or `GROK_API_KEY`
-
-Verified 18 December 2026 against:
-
-- https://docs.grok.com/developers/models/grok-4.7
-- https://docs.grok.com/developers/pricing
-- https://docs.grok.com/developers/quickstart
-
-`grok-4.7` list prices on that date: $2.00 / 1M input tokens, $0.50 / 1M cached input tokens, $6.00 / 1M output tokens. Long-context rates apply at 200k prompt tokens. Cost estimates in traces use those figures. Unknown model ids get no invented price.
-
-## Tests
+## Development
 
 ```bash
 pytest -q
 ```
 
-## Later
+## License
 
-Leaderboards are not in this slice. See [ARCHITECTURE.md](ARCHITECTURE.md).
+MIT. See [LICENSE](LICENSE).
