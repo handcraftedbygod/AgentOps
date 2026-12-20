@@ -6,6 +6,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from agentops.auth import auth_headers
 from agentops.errors import TraceExportError
 from agentops.records import Trace
 
@@ -37,7 +38,12 @@ class HttpExporter:
     def export(self, trace: Trace) -> None:
         url = f"{self.endpoint}/v1/traces"
         try:
-            response = httpx.post(url, json=trace.to_dict(), timeout=self.timeout)
+            response = httpx.post(
+                url,
+                json=trace.to_dict(),
+                headers=auth_headers(),
+                timeout=self.timeout,
+            )
         except httpx.HTTPError as exc:
             raise TraceExportError(f"Could not reach AgentOps backend at {url}: {exc}") from exc
         if response.status_code >= 400:
@@ -61,5 +67,11 @@ class CompositeExporter:
         self.exporters = exporters
 
     def export(self, trace: Trace) -> None:
+        errors: list[str] = []
         for exporter in self.exporters:
-            exporter.export(trace)
+            try:
+                exporter.export(trace)
+            except TraceExportError as exc:
+                errors.append(str(exc))
+        if errors:
+            raise TraceExportError("; ".join(errors))

@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from agentops.credentials import credentials_available
+from agentops.errors import GrokAPIError, MissingCredentialsError
 from agentops.grok import GrokClient, extract_output_text
 from agentops.records import new_id, utc_now
 from agentops.store import duration_ms
@@ -25,9 +26,14 @@ def analyze_trace(
         "Only observed trace facts are included."
     )
     if credentials_available():
-        hypotheses_status = "generated"
-        hypotheses_note = "Hypotheses come from Grok and are not observed facts."
-        hypotheses = _grok_hypotheses(facts, client=client)
+        try:
+            hypotheses = _grok_hypotheses(facts, client=client)
+            hypotheses_status = "generated"
+            hypotheses_note = "Hypotheses come from Grok and are not observed facts."
+        except (GrokAPIError, MissingCredentialsError) as exc:
+            hypotheses_status = "error"
+            hypotheses_note = f"Grok hypotheses were not generated: {exc}. Observed facts are still included."
+            hypotheses = []
     return {
         "id": new_id(),
         "created_at": utc_now(),
@@ -91,6 +97,15 @@ def observed_facts(trace: dict[str, Any], *, evaluation: dict[str, Any] | None =
             token_total += input_tokens + output_tokens
             facts.append(
                 f"Span {span.get('name')} recorded tokens input={input_tokens} output={output_tokens}."
+            )
+        metadata = span.get("metadata") or {}
+        if metadata.get("provider_cost_usd") is not None:
+            facts.append(
+                f"Span {span.get('name')} provider-reported cost is ${metadata['provider_cost_usd']}."
+            )
+        elif metadata.get("estimated_cost_usd") is not None:
+            facts.append(
+                f"Span {span.get('name')} estimated cost is ${metadata['estimated_cost_usd']} from catalog list prices."
             )
     if saw_tokens:
         facts.append(f"Recorded token total across spans is {token_total}.")

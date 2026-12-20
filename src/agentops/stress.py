@@ -86,7 +86,38 @@ def replay_trace(
         result["replay_of"] = trace["id"]
         result["replay_input"] = {"question": question, "stress_scenario": scenario}
         return result
-    from agentops.demo_agent import run_local_demo
+    from agentops.credentials import credentials_available
+    from agentops.demo_agent import run_grok_demo, run_local_demo
+
+    agent = str(metadata.get("agent") or "")
+    mode = str(metadata.get("mode") or "")
+    if agent == "demo-grok" or mode == "grok" or trace.get("name") == "grok-demo-agent":
+        if not credentials_available():
+            result = run_stress(
+                "missing_key",
+                question=question,
+                endpoint=endpoint,
+                export=export,
+                exporter=exporter,
+                replay_of=trace["id"],
+            )
+            result["replay_of"] = trace["id"]
+            result["replay_input"] = {"question": question, "stress_scenario": None, "agent": "demo-grok"}
+            result["replay_note"] = (
+                "Original trace was a Grok run. Replay recorded a missing-key failure because no API key is present."
+            )
+            return result
+        result = run_grok_demo(
+            endpoint=endpoint,
+            question=question,
+            export=export,
+            exporter=exporter,
+        )
+        if result.get("trace") and isinstance(result["trace"].get("metadata"), dict):
+            result["trace"]["metadata"]["replay_of"] = trace["id"]
+        result["replay_of"] = trace["id"]
+        result["replay_input"] = {"question": question, "stress_scenario": None, "agent": "demo-grok"}
+        return result
 
     result = run_local_demo(
         endpoint=endpoint,
@@ -172,14 +203,30 @@ def _run_tool_scenario(
         error = {"type": type(exc).__name__, "message": str(exc)}
 
     trace = ops.last_trace
+    from agentops.demo_agent import expected_city
+
+    city = expected_city(question)
+    checks = [
+        StructuredOutput(["answer", "source", "question"], types={"answer": str}),
+        RuleCheck(lambda value: isinstance(value, dict) and bool(value.get("answer")), name="non_empty_answer"),
+    ]
+    expected: dict[str, Any]
+    if city is None:
+        expected = {"known_city": None, "question": question}
+        checks.insert(
+            0,
+            RuleCheck(
+                lambda value: isinstance(value, dict) and bool(value.get("error")),
+                name="unknown_question_records_error",
+            ),
+        )
+    else:
+        expected = {"answer": city}
+        checks.insert(0, ExactMatch({"answer": city, "source": "demo-data", "question": question}))
     evaluation = evaluate(
         output if output is not None else {"error": error},
-        [
-            ExactMatch({"answer": "Tallinn", "source": "demo-data", "question": question}),
-            StructuredOutput(["answer", "source", "question"], types={"answer": str}),
-            RuleCheck(lambda value: isinstance(value, dict) and bool(value.get("answer")), name="non_empty_answer"),
-        ],
-        expected={"answer": "Tallinn"},
+        checks,
+        expected=expected,
         trace_id=trace.id if trace is not None else None,
     )
     return {
