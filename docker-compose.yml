@@ -1,0 +1,14 @@
+services:
+  agentops:
+    build: .
+    ports:
+      - "8765:8765"
+    environment:
+      AGENTOPS_DB: /data/traces.db
+      GROK_API_KEY: ${GROK_API_KEY:-}
+      XAI_API_KEY: ${XAI_API_KEY:-}
+    volumes:
+      - agentops-data:/data
+
+volumes:
+  agentops-data:
