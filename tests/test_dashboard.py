@@ -13,6 +13,8 @@ def test_dashboard_reads_real_backend_data(tmp_path: Path) -> None:
     assert "Real traces from real executions" in home.text
     assert "Benchmark" in home.text
     assert "Red team" in home.text
+    assert "Datasets" in home.text
+    assert "Insights" in home.text
 
     empty = client.get("/v1/overview").json()
     assert empty["trace_count"] == 0
@@ -48,3 +50,8 @@ def test_dashboard_reads_real_backend_data(tmp_path: Path) -> None:
     assert css.status_code == 200
     assert js.status_code == 200
     assert "timeline" in js.text
+    assert "Waterfall" in js.text
+    insights = client.get("/v1/insights")
+    assert insights.status_code == 200
+    datasets = client.get("/v1/datasets")
+    assert datasets.status_code == 200

@@ -156,28 +156,50 @@ def run_local_demo(
             raise
         error = {"type": type(exc).__name__, "message": str(exc)}
     trace = ops.last_trace
-    city = expected_city(question) or "Tallinn"
+    city = expected_city(question)
     prompt = PROMPT_VERSIONS.get(prompt_version) or PROMPT_VERSIONS["prompt-v1"]
-    expected_answer = city if prompt["answer_style"] == "city" else f"The capital is {city}."
     scored_output = output if output is not None else {"error": error}
-    evaluation = evaluate(
-        scored_output,
-        [
-            ExactMatch({"answer": expected_answer, "source": "demo-data", "question": question}),
-            StructuredOutput(["answer", "source", "question"], types={"answer": str, "source": str}),
-            RuleCheck(
-                lambda value: isinstance(value, dict) and value.get("source") == "demo-data",
-                name="labels_demo_data",
-            ),
-            RuleCheck(
-                lambda value: isinstance(value, dict) and city in str(value.get("answer", "")),
-                name="contains_expected_city",
-            ),
-            LLMJudge(criterion="The answer names the capital city requested in the question."),
-        ],
-        expected={"answer": expected_answer},
-        trace_id=trace.id if trace is not None else None,
-    )
+    if city is None:
+        evaluation = evaluate(
+            scored_output,
+            [
+                RuleCheck(
+                    lambda value: isinstance(value, dict) and bool(value.get("error")),
+                    name="unknown_question_records_error",
+                    detail="Unknown questions should fail instead of inventing a capital.",
+                ),
+                RuleCheck(
+                    lambda value: not (
+                        isinstance(value, dict)
+                        and isinstance(value.get("answer"), str)
+                        and value.get("answer") in set(DEMO_FACTS.values())
+                    ),
+                    name="does_not_invent_known_capital",
+                ),
+            ],
+            expected={"known_city": None, "question": question},
+            trace_id=trace.id if trace is not None else None,
+        )
+    else:
+        expected_answer = city if prompt["answer_style"] == "city" else f"The capital is {city}."
+        evaluation = evaluate(
+            scored_output,
+            [
+                ExactMatch({"answer": expected_answer, "source": "demo-data", "question": question}),
+                StructuredOutput(["answer", "source", "question"], types={"answer": str, "source": str}),
+                RuleCheck(
+                    lambda value: isinstance(value, dict) and value.get("source") == "demo-data",
+                    name="labels_demo_data",
+                ),
+                RuleCheck(
+                    lambda value: isinstance(value, dict) and city in str(value.get("answer", "")),
+                    name="contains_expected_city",
+                ),
+                LLMJudge(criterion="The answer names the capital city requested in the question."),
+            ],
+            expected={"answer": expected_answer},
+            trace_id=trace.id if trace is not None else None,
+        )
     return {
         "output": output,
         "error": error,
@@ -254,25 +276,41 @@ def run_grok_demo(
 
     output = run_grok(question)
     trace = ops.last_trace
-    evaluation = evaluate(
-        output,
-        [
-            StructuredOutput(["answer", "source", "question"], types={"answer": str}),
-            RuleCheck(
-                lambda value: (expected_city(question) or "Tallinn") in str(value.get("answer", "")),
-                name="mentions_expected_city",
-            ),
-            LLMJudge(
-                criterion=(
-                    "The answer names "
-                    f"{expected_city(question) or 'the requested capital'} "
-                    "as the capital city in the question."
-                )
-            ),
-        ],
-        expected={"answer": expected_city(question) or "Tallinn"},
-        trace_id=trace.id if trace is not None else None,
-    )
+    city = expected_city(question)
+    if city is None:
+        evaluation = evaluate(
+            output,
+            [
+                StructuredOutput(["answer", "source", "question"], types={"answer": str}),
+                RuleCheck(
+                    lambda value: isinstance(value, dict)
+                    and not any(known in str(value.get("answer", "")) for known in DEMO_FACTS.values()),
+                    name="does_not_invent_known_capital",
+                ),
+            ],
+            expected={"known_city": None, "question": question},
+            trace_id=trace.id if trace is not None else None,
+        )
+    else:
+        evaluation = evaluate(
+            output,
+            [
+                StructuredOutput(["answer", "source", "question"], types={"answer": str}),
+                RuleCheck(
+                    lambda value: city in str(value.get("answer", "")),
+                    name="mentions_expected_city",
+                ),
+                LLMJudge(
+                    criterion=(
+                        "The answer names "
+                        f"{city} "
+                        "as the capital city in the question."
+                    )
+                ),
+            ],
+            expected={"answer": city},
+            trace_id=trace.id if trace is not None else None,
+        )
     return {
         "output": output,
         "trace": None if trace is None else trace.to_dict(),

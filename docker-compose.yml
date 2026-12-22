@@ -2,9 +2,12 @@ services:
   agentops:
     build: .
     ports:
-      - "8765:8765"
+      - "127.0.0.1:8765:8765"
     environment:
       AGENTOPS_DB: /data/traces.db
+      AGENTOPS_API_TOKEN: ${AGENTOPS_API_TOKEN:-}
+      # Compose publishes 8765 on localhost only. Set a token before exposing the port.
+      AGENTOPS_ALLOW_INSECURE: ${AGENTOPS_ALLOW_INSECURE:-1}
       GROK_API_KEY: ${GROK_API_KEY:-}
       XAI_API_KEY: ${XAI_API_KEY:-}
     volumes:

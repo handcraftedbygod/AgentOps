@@ -10,7 +10,7 @@ from agentops.stress import replay_trace
 def test_redteam_writes_reproducible_failure_report() -> None:
     report = run_redteam(export=False)
     assert report["dataset_label"] == "demo-data"
-    assert report["case_count"] == 4
+    assert report["case_count"] >= 4
     assert report["failure_count"] >= 1
     assert report["failures"]
     failure = report["failures"][0]

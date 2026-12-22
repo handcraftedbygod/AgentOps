@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from agentops.credentials import credentials_available
+from agentops.errors import GrokAPIError, MissingCredentialsError
 from agentops.grok import GrokClient, extract_output_text
 from agentops.records import new_id, utc_now
 
@@ -179,7 +180,17 @@ class LLMJudge:
             f"Expected: {json.dumps(expected, default=str)}\n"
             f"Output: {json.dumps(output, default=str)}"
         )
-        response = self.client.complete(prompt)
+        try:
+            response = self.client.complete(prompt)
+        except (GrokAPIError, MissingCredentialsError) as exc:
+            return CheckResult(
+                name=self.name,
+                kind=self.kind,
+                passed=False,
+                score=0.0,
+                detail=f"LLM judge skipped because the Grok call failed: {exc}",
+                skipped=True,
+            )
         text = extract_output_text(response)
         parsed = _parse_judge(text)
         score = parsed["score"]

@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 import uvicorn
 
+from agentops.auth import api_token, auth_headers, bind_requires_token
 from agentops.credentials import credentials_available
 from agentops.demo_agent import DEFAULT_QUESTION, run_grok_demo, run_local_demo
 from agentops.errors import AgentOpsError, MissingCredentialsError
@@ -99,7 +100,16 @@ def _add_run_flags(parser: argparse.ArgumentParser) -> None:
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
+    if bind_requires_token(args.host) and not api_token():
+        print(
+            "Refusing to bind a non-loopback host without AGENTOPS_API_TOKEN. "
+            "Set AGENTOPS_API_TOKEN, or pass AGENTOPS_ALLOW_INSECURE=1 only for trusted networks.",
+            file=sys.stderr,
+        )
+        return 2
     print(f"Dashboard: http://{args.host}:{args.port}/")
+    if api_token():
+        print("API token auth is enabled. Dashboard requests need the same bearer token.")
     app = create_app(args.db)
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0
@@ -147,6 +157,7 @@ def cmd_stress(args: argparse.Namespace) -> int:
     response = httpx.post(
         f"{endpoint}/v1/stress/{args.scenario}",
         json={"question": args.question},
+        headers=auth_headers(),
         timeout=30.0,
     )
     response.raise_for_status()
@@ -168,7 +179,11 @@ def cmd_stress(args: argparse.Namespace) -> int:
 def cmd_replay(args: argparse.Namespace) -> int:
     endpoint = f"http://{args.host}:{args.port}"
     _ensure_backend(args.host, args.port, args.db)
-    response = httpx.post(f"{endpoint}/v1/traces/{args.trace_id}/replay", timeout=30.0)
+    response = httpx.post(
+        f"{endpoint}/v1/traces/{args.trace_id}/replay",
+        headers=auth_headers(),
+        timeout=30.0,
+    )
     if response.status_code == 404:
         print(f"Trace {args.trace_id} was not found", file=sys.stderr)
         return 1
@@ -184,7 +199,11 @@ def cmd_replay(args: argparse.Namespace) -> int:
 def cmd_analyze(args: argparse.Namespace) -> int:
     endpoint = f"http://{args.host}:{args.port}"
     _ensure_backend(args.host, args.port, args.db)
-    response = httpx.post(f"{endpoint}/v1/traces/{args.trace_id}/analyze", timeout=60.0)
+    response = httpx.post(
+        f"{endpoint}/v1/traces/{args.trace_id}/analyze",
+        headers=auth_headers(),
+        timeout=60.0,
+    )
     if response.status_code == 404:
         print(f"Trace {args.trace_id} was not found", file=sys.stderr)
         return 1
@@ -208,7 +227,7 @@ def cmd_analyze(args: argparse.Namespace) -> int:
 def cmd_benchmark(args: argparse.Namespace) -> int:
     endpoint = f"http://{args.host}:{args.port}"
     _ensure_backend(args.host, args.port, args.db)
-    response = httpx.post(f"{endpoint}/v1/benchmark", timeout=180.0)
+    response = httpx.post(f"{endpoint}/v1/benchmark", headers=auth_headers(), timeout=180.0)
     response.raise_for_status()
     payload = response.json()
     if args.json:
@@ -253,7 +272,7 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
 def cmd_redteam(args: argparse.Namespace) -> int:
     endpoint = f"http://{args.host}:{args.port}"
     _ensure_backend(args.host, args.port, args.db)
-    response = httpx.post(f"{endpoint}/v1/redteam", timeout=60.0)
+    response = httpx.post(f"{endpoint}/v1/redteam", headers=auth_headers(), timeout=60.0)
     response.raise_for_status()
     report = response.json()
     if args.json:
@@ -299,6 +318,10 @@ def _ensure_backend(host: str, port: int, db: str) -> dict[str, Any] | None:
     endpoint = f"http://{host}:{port}"
     if _healthy(endpoint):
         return None
+    if bind_requires_token(host) and not api_token():
+        raise RuntimeError(
+            "Refusing to start a non-loopback backend without AGENTOPS_API_TOKEN."
+        )
     Path(db).parent.mkdir(parents=True, exist_ok=True)
     app = create_app(db)
     config = uvicorn.Config(app, host=host, port=port, log_level="warning")
@@ -324,7 +347,7 @@ def _healthy(endpoint: str) -> bool:
 def _fetch_trace(endpoint: str, trace_id: str | None) -> dict[str, Any] | None:
     if not trace_id:
         return None
-    response = httpx.get(f"{endpoint}/v1/traces/{trace_id}", timeout=5.0)
+    response = httpx.get(f"{endpoint}/v1/traces/{trace_id}", headers=auth_headers(), timeout=5.0)
     if response.status_code == 404:
         return None
     response.raise_for_status()
@@ -333,7 +356,12 @@ def _fetch_trace(endpoint: str, trace_id: str | None) -> dict[str, Any] | None:
 
 
 def _store_evaluation(endpoint: str, evaluation: dict[str, Any]) -> None:
-    response = httpx.post(f"{endpoint}/v1/evaluations", json=evaluation, timeout=5.0)
+    response = httpx.post(
+        f"{endpoint}/v1/evaluations",
+        json=evaluation,
+        headers=auth_headers(),
+        timeout=5.0,
+    )
     response.raise_for_status()
 
 

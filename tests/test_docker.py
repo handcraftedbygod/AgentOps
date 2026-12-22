@@ -9,5 +9,7 @@ def test_docker_setup_files_exist() -> None:
     assert "8765" in dockerfile
     assert "AGENTOPS_DB" in dockerfile
     assert "8765:8765" in compose
+    assert "127.0.0.1:8765:8765" in compose
     assert "GROK_API_KEY" in compose
     assert "XAI_API_KEY" in compose
+    assert "AGENTOPS_API_TOKEN" in compose

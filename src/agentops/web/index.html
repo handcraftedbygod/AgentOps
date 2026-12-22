@@ -8,22 +8,36 @@
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-  <header class="top">
-    <div>
-      <div class="brand">AgentOps</div>
-      <div class="sub">Real traces from real executions</div>
+  <a class="skip" href="#app">Skip to content</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="#/">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>
+          <strong>AgentOps</strong>
+          <small>Real traces from real executions</small>
+        </span>
+      </a>
+      <nav>
+        <a href="#/" data-nav="overview">Overview</a>
+        <a href="#/traces" data-nav="traces">Traces</a>
+        <a href="#/evaluations" data-nav="evaluations">Evaluations</a>
+        <a href="#/datasets" data-nav="datasets">Datasets</a>
+        <a href="#/benchmark" data-nav="benchmark">Benchmark</a>
+        <a href="#/redteam" data-nav="redteam">Red team</a>
+        <a href="#/insights" data-nav="insights">Insights</a>
+      </nav>
+    </aside>
+    <div class="content">
+      <header class="top">
+        <div id="crumb" class="crumb">Overview</div>
+        <div id="auth-slot"></div>
+      </header>
+      <main id="app">
+        <p class="muted">Loading stored traces.</p>
+      </main>
     </div>
-    <nav>
-      <a href="#/" data-nav="overview">Overview</a>
-      <a href="#/traces" data-nav="traces">Traces</a>
-      <a href="#/evaluations" data-nav="evaluations">Evaluations</a>
-      <a href="#/benchmark" data-nav="benchmark">Benchmark</a>
-      <a href="#/redteam" data-nav="redteam">Red team</a>
-    </nav>
-  </header>
-  <main id="app">
-    <p class="muted">Loading stored traces.</p>
-  </main>
+  </div>
   <script src="/static/app.js"></script>
 </body>
 </html>
